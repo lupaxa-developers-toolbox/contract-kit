@@ -409,10 +409,32 @@ def call_predicate(contract: Contract, values: dict[str, object]) -> PredicateRe
         _DEPTH.reset(token)
 
 
+def _signature(func: Callable[..., object]) -> inspect.Signature | None:
+    """Return a signature, or None when this Python cannot inspect the callable."""
+    try:
+        return inspect.signature(func)
+    except (TypeError, ValueError):
+        return None
+
+
+def _single_argument(contract: Contract) -> str:
+    """Callable argument a signature-less predicate receives. Builtins such as ``bool`` have no signature on 3.11 and 3.12."""
+    if contract.argument:
+        return contract.argument
+    if contract.arguments:
+        return contract.arguments[0][1]
+    return "value"
+
+
 def _invoke_predicate(contract: Contract, values: dict[str, object]) -> object:
     predicate = contract.predicate
     assert predicate is not None
-    signature = inspect.signature(predicate)
+    signature = _signature(predicate)
+    if signature is None:
+        source = _single_argument(contract)
+        if source not in values:
+            raise ContractDefinitionError(f"Predicate parameter {source!r} is not bound.")
+        return predicate(values[source])
     mapping = dict(contract.arguments)
     parameters = [parameter for parameter in signature.parameters.values() if parameter.kind in {parameter.POSITIONAL_ONLY, parameter.POSITIONAL_OR_KEYWORD, parameter.KEYWORD_ONLY}]
     if contract.argument and parameters:
@@ -544,11 +566,10 @@ def _validate_binding(func: Callable[..., object], contract: ContractLike) -> No
     for item in walk(contract):
         if not isinstance(item, Contract) or item.predicate is None:
             continue
-        try:
-            signature = inspect.signature(item.predicate)
-            target = inspect.signature(func)
-        except (TypeError, ValueError) as exc:
-            raise ContractDefinitionError("Cannot inspect this predicate or callable.") from exc
+        target = _signature(func)
+        if target is None:
+            raise ContractDefinitionError("Cannot inspect this predicate or callable.")
+        signature = _signature(item.predicate)
         names = set(target.parameters)
         mapped = {left for left, _right in item.arguments}
         supplied = set(RESERVED)
@@ -556,6 +577,11 @@ def _validate_binding(func: Callable[..., object], contract: ContractLike) -> No
             supplied.add("value")
         if item.category == "receive":
             supplied.update({"value", "sent"})
+        if signature is None:
+            source = _single_argument(item)
+            if source in supplied or source in names:
+                continue
+            raise ContractDefinitionError(f"Predicate parameter {source!r} does not match {getattr(func, '__qualname__', func)}.")
         for parameter in signature.parameters.values():
             if parameter.kind in {parameter.VAR_POSITIONAL, parameter.VAR_KEYWORD}:
                 continue
