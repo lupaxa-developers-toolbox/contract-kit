@@ -83,7 +83,7 @@ def not_one_of(*choices: object, **options: object) -> Contract:
 
 
 def truthy(**options: object) -> Contract:
-    return _contract(lambda value: bool(value), "truthy", **options)
+    return _contract(bool, "truthy", **options)
 
 
 def falsy(**options: object) -> Contract:
@@ -119,7 +119,7 @@ def integer(**options: object) -> Contract:
 
 
 def finite(**options: object) -> Contract:
-    return _contract(lambda value: _finite_number(value), "finite", **options)
+    return _contract(_finite_number, "finite", **options)
 
 
 def between(low: float, high: float, **options: object) -> Contract:

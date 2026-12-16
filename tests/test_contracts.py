@@ -68,6 +68,18 @@ def test_precondition_blocks_and_postcondition_checks_result() -> None:
         process(0)
 
 
+def test_truthy_uses_builtin_bool() -> None:
+    from lupaxa.contract_kit.stdlib import truthy
+
+    @requires(truthy())
+    def label(value: object) -> object:
+        return value
+
+    assert label("ok") == "ok"
+    with pytest.raises(PreconditionViolation):
+        label(0)
+
+
 def test_disabled_profile_skips_checks() -> None:
     @requires(lambda amount: amount > 0)
     def process(amount: int) -> int:
@@ -77,8 +89,12 @@ def test_disabled_profile_skips_checks() -> None:
         assert process(-1) == -1
 
 
+def _length(items: list[int]) -> int:
+    return len(items)
+
+
 def test_capture_and_multiple_postconditions() -> None:
-    @capture("length", lambda items: len(items))
+    @capture("length", _length)
     @ensures(lambda items, old: len(items) == old.length + 1)
     def append_item(items: list[int], item: int) -> None:
         items.append(item)

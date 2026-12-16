@@ -417,11 +417,20 @@ def _invoke_predicate(contract: Contract, values: dict[str, object]) -> object:
     parameters = [parameter for parameter in signature.parameters.values() if parameter.kind in {parameter.POSITIONAL_ONLY, parameter.POSITIONAL_OR_KEYWORD, parameter.KEYWORD_ONLY}]
     if contract.argument and parameters:
         mapping.setdefault(parameters[0].name, contract.argument)
+    positional: list[object] = []
     arguments: dict[str, object] = {}
     for parameter in signature.parameters.values():
         if parameter.kind in {parameter.VAR_POSITIONAL, parameter.VAR_KEYWORD}:
             continue
         source = mapping.get(parameter.name, parameter.name)
+        if parameter.kind == parameter.POSITIONAL_ONLY:
+            if source in values:
+                positional.append(values[source])
+            elif "value" in values:
+                positional.append(values["value"])
+            elif parameter.default is inspect.Parameter.empty:
+                raise ContractDefinitionError(f"Predicate parameter {parameter.name!r} is not bound.")
+            continue
         if source in values:
             arguments[parameter.name] = values[source]
         elif parameter.default is not inspect.Parameter.empty:
@@ -429,8 +438,8 @@ def _invoke_predicate(contract: Contract, values: dict[str, object]) -> object:
         else:
             raise ContractDefinitionError(f"Predicate parameter {parameter.name!r} is not bound.")
     if any(parameter.kind == parameter.VAR_KEYWORD for parameter in signature.parameters.values()):
-        return predicate(**values)
-    return predicate(**arguments)
+        return predicate(*positional, **values)
+    return predicate(*positional, **arguments)
 
 
 def _evaluate(contract: ContractLike, values: dict[str, object], *, comprehensive: bool) -> Evaluation:
@@ -1355,13 +1364,8 @@ def _check_paths(call: _Call, contract: Contract, values: dict[str, object]) -> 
     for path in contract.paths:
         try:
             current = _lookup(values, path)
-            previous = call.old._values.get(path)
-            if previous is None and contract.name in {"unchanged", "preserved", "increased", "decreased", "increased_by", "decreased_by", "changed", "equivalent"}:
-                previous = _lookup(values, path) if path not in call.old._values else previous
         except Exception as exc:
             raise CaptureError(f"Cannot read state path {path!r}.") from exc
-        if path not in call.old._values and contract.category == "modification" and contract.name == "unchanged":
-            previous = call.old._values.get(path)
         ok = _compare_state(contract, call.old._values.get(path), current)
         if not ok:
             evaluation = Evaluation(contract, "fail", expected=call.old._values.get(path), actual=current)
